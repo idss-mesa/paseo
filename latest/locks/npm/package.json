@@ -1,0 +1,10 @@
+{
+  "name": "mesa-paseo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Paseo daemon and CLI for the MESA Paseo image, locked",
+  "dependencies": {
+    "@getpaseo/cli": "0.20.2",
+    "@getpaseo/server": "0.20.2"
+  }
+}

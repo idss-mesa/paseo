@@ -1,0 +1,19 @@
+#!/bin/bash
+# paseo-opencode-refresh — make Paseo start a new OpenCode server.
+#
+# Paseo runs one shared `opencode serve` for all OpenCode agents. Its
+# environment (the AI VERDE key) and ~/.config/opencode/opencode.json are read
+# when that server starts, so a new key or a new model is invisible until a
+# new one is started. `paseo provider diagnostic` is the CLI call that does a
+# forced provider refresh, which starts one. Agents that are already running
+# keep the old server until they end.
+out=$(paseo provider diagnostic opencode 2>&1); code=$?
+# the command exits 0 even when the provider ends in an error state
+if [ "$code" = 0 ] && printf '%s\n' "$out" | grep -q 'Status: Ready'; then
+    echo "Paseo: OpenCode provider refreshed. New OpenCode agents use the current key and model list;"
+    echo "       agents that are already running keep the old settings until they end."
+else
+    echo "Paseo: could not refresh the OpenCode provider (is the daemon running? try: paseo daemon status)" >&2
+    printf '%s\n' "$out" | grep -E 'Status:|rror' | tail -3 >&2
+    exit 1
+fi

@@ -1,0 +1,9 @@
+#!/bin/bash
+# ollama-setup (MESA Paseo, GPU images) — the MESA GPU image's ollama-setup,
+# unchanged, then a refresh of Paseo's OpenCode provider: the base script adds
+# the pulled model to ~/.config/opencode/opencode.json, and Paseo's shared
+# OpenCode server only reads that file when it starts.
+/usr/local/lib/mesa/paseo/ollama-setup-base "$@" || exit $?
+case "${1:-}" in -h|--help) exit 0 ;; esac
+echo
+/usr/local/bin/paseo-opencode-refresh || true

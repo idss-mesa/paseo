@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+# ci/mesa-ci.sh output and the tools ci/install-tools.sh downloads
+out/
+.tools/
+.build/
+node_modules/

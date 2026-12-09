@@ -1,0 +1,8 @@
+#!/bin/bash
+# aiverde-setup (MESA Paseo) — the MESA CLI image's aiverde-setup, unchanged,
+# followed by paseo-aiverde-sync, which turns on the AI VERDE providers in the
+# running Paseo daemon. The key stays in ~/.config/aiverde/env (mode 600).
+/usr/local/lib/mesa/paseo/aiverde-setup-base "$@" || exit $?
+case "${1:-}" in -h|--help) exit 0 ;; esac
+echo
+exec /usr/local/bin/paseo-aiverde-sync

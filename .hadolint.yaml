@@ -1,0 +1,14 @@
+# hadolint config for the mesa-paseo VICE image.
+# Start permissive, tighten over time. Docs: https://github.com/hadolint/hadolint
+failure-threshold: warning
+ignored:
+  - DL3008  # pin apt versions — VICE images intentionally track latest base packages
+  - DL3013  # pin pip versions — same rationale
+  - DL3016  # pin npm versions — agent CLIs (claude/codex/ccr) intentionally track latest
+  - DL4006  # set -o pipefail before pipes — noisy on simple RUN lines
+  - DL3003  # cd inside a RUN: the npm installs run in a directory with a throwaway HOME, in one layer
+trustedRegistries:
+  - harbor.cyverse.org
+  - quay.io
+  - ghcr.io
+  - docker.io

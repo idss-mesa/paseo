@@ -1,0 +1,86 @@
+#!/bin/bash
+# aiverde-exec CLI [ARGS...] — run an agent CLI with the user's AI VERDE key.
+#
+# Paseo starts agents with the daemon's environment, not a login shell, and the
+# daemon starts before the user has typed a key. So the AI VERDE providers in
+# ~/.paseo/config.json use this as their command: each launch reads
+# ~/.config/aiverde/env (written by `aiverde-setup`, mode 600) and passes on
+# only the variables that one CLI needs. Nothing else from the file reaches
+# the agent, and providers that do not use this wrapper never see the key.
+#
+# Paseo also probes its providers through this wrapper (`aiverde-exec
+# --version`, `aiverde-exec claude --version`, `aiverde-exec opencode auth
+# list`); those must work before a key exists and print only what the CLI
+# prints. stdout belongs to the CLI (JSON protocols), so every message from
+# here goes to stderr. The CLI replaces this process (exec), so Paseo's
+# process handling sees the real one.
+
+if [ $# -eq 0 ] || [ "${1#-}" != "$1" ]; then
+    printf 'aiverde-exec %s\n' "$(cat /etc/mesa/paseo/version 2>/dev/null || echo dev)"
+    exit 0
+fi
+
+cli=${1##*/}
+case "$cli" in
+    opencode|claude|codex|goose) ;;
+    *) echo "aiverde-exec: unsupported CLI '$cli' (opencode, claude, codex, goose)" >&2; exit 64 ;;
+esac
+
+# Probes and `<cli> auth ...`: no key needed, environment untouched.
+[ "${2:-}" = auth ] && exec "$@"
+for arg in "$@"; do
+    case "$arg" in
+        --version|--help) exec "$@" ;;
+        --) break ;;
+    esac
+done
+
+# The values are read in a clean subshell and come back quoted, so sourcing
+# the file cannot change this process's environment beyond the names below.
+env_file="${AIVERDE_ENV_FILE:-$HOME/.config/aiverde/env}"
+av_LLM_API_KEY="" av_LLM_URL="" av_GOOSE_PROVIDER="" av_GOOSE_MODEL="" av_OPENAI_HOST="" av_OPENAI_BASE_PATH=""
+if [ -r "$env_file" ]; then
+    eval "$(env -i PATH="$PATH" HOME="$HOME" bash -c '
+        . "$1" >/dev/null 2>&1
+        for v in LLM_API_KEY LLM_URL GOOSE_PROVIDER GOOSE_MODEL OPENAI_HOST OPENAI_BASE_PATH; do
+            [ -n "${!v+x}" ] && printf "av_%s=%q\n" "$v" "${!v}"
+        done' _ "$env_file" 2>/dev/null)"
+fi
+
+need_key() {
+    [ -n "$av_LLM_API_KEY" ] && return 0
+    echo "aiverde-exec: no AI VERDE key yet. Open a terminal in Paseo and run: aiverde-setup" >&2
+    exit 78
+}
+
+case "$cli" in
+    opencode)
+        # Never refuses: OpenCode also serves the local Ollama provider on the
+        # GPU images, which needs no key. opencode.json reads {env:LLM_API_KEY}.
+        [ -n "$av_LLM_API_KEY" ] && export LLM_API_KEY="$av_LLM_API_KEY"
+        ;;
+    claude)
+        need_key
+        export ANTHROPIC_AUTH_TOKEN="$av_LLM_API_KEY"
+        [ -n "$av_LLM_URL" ] && export ANTHROPIC_BASE_URL="${av_LLM_URL%/}"
+        unset ANTHROPIC_API_KEY ANTHROPIC_MODEL
+        ;;
+    codex)
+        # Overwrites the placeholder the provider config carries (Paseo only
+        # tells Codex to read OPENAI_API_KEY when its config has that name).
+        need_key
+        export OPENAI_API_KEY="$av_LLM_API_KEY"
+        ;;
+    goose)
+        need_key
+        export OPENAI_API_KEY="$av_LLM_API_KEY"
+        export GOOSE_PROVIDER="${av_GOOSE_PROVIDER:-openai}"
+        export OPENAI_HOST="${av_OPENAI_HOST:-${av_LLM_URL:-https://llm-api.cyverse.ai}}"
+        export OPENAI_BASE_PATH="${av_OPENAI_BASE_PATH:-v1/chat/completions}"
+        export GOOSE_DISABLE_KEYRING=1
+        [ -n "$av_GOOSE_MODEL" ] && export GOOSE_MODEL="$av_GOOSE_MODEL"
+        ;;
+esac
+unset av_LLM_API_KEY av_LLM_URL av_GOOSE_PROVIDER av_GOOSE_MODEL av_OPENAI_HOST av_OPENAI_BASE_PATH env_file cli arg
+
+exec "$@"

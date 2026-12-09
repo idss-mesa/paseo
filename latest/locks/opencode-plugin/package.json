@@ -1,0 +1,7 @@
+{
+  "name": "mesa-paseo-opencode-plugin",
+  "private": true,
+  "dependencies": {
+    "@opencode-ai/plugin": "1.19.4"
+  }
+}

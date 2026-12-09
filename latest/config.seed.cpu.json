@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "daemon": {
+    "listen": "127.0.0.1:6768",
+    "hostnames": [
+      ".cyverse.run"
+    ],
+    "relay": {
+      "enabled": false
+    },
+    "cors": {
+      "allowedOrigins": []
+    },
+    "usage": {
+      "enabled": false
+    },
+    "appendSystemPrompt": "You are running inside MESA Paseo, a CyVerse VICE analysis container. The user's CyVerse Data Store is mounted at /data-store/iplant/home/$IPLANT_USER (the IPLANT_USER environment variable holds the username); ~/data-store is a local working volume with links into it. The home directory and ~/data-store are discarded when the analysis ends, so write results that must be kept to the Data Store. Read /etc/mesa/paseo/MESA-AGENTS.md for the MCP servers, Data Store tools and rules of this image."
+  },
+  "features": {
+    "webUi": {
+      "enabled": true
+    },
+    "dictation": {
+      "enabled": false
+    },
+    "voiceMode": {
+      "enabled": false
+    }
+  },
+  "agents": {
+    "providers": {
+      "opencode": {
+        "command": [
+          "/usr/local/bin/aiverde-exec",
+          "opencode"
+        ],
+        "enabled": false
+      },
+      "goose": {
+        "command": [
+          "/usr/local/bin/aiverde-exec",
+          "goose",
+          "acp"
+        ],
+        "enabled": false
+      },
+      "claude-aiverde": {
+        "extends": "claude",
+        "label": "Claude Code (AI VERDE)",
+        "description": "Claude Code on CyVerse AI VERDE models. Run aiverde-setup in a terminal first.",
+        "command": [
+          "/usr/local/bin/aiverde-exec",
+          "claude"
+        ],
+        "env": {
+          "ANTHROPIC_BASE_URL": "https://llm-api.cyverse.ai",
+          "ANTHROPIC_DEFAULT_HAIKU_MODEL": "js2/gpt-oss-120b",
+          "ANTHROPIC_DEFAULT_SONNET_MODEL": "js2/gpt-oss-120b",
+          "ANTHROPIC_DEFAULT_OPUS_MODEL": "js2/gpt-oss-120b",
+          "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+          "API_TIMEOUT_MS": "3000000"
+        },
+        "disallowedTools": [
+          "WebSearch"
+        ],
+        "models": [
+          {
+            "id": "js2/gpt-oss-120b",
+            "label": "gpt-oss-120b (Jetstream2)",
+            "isDefault": true,
+            "thinkingOptions": []
+          }
+        ],
+        "enabled": false
+      },
+      "codex-aiverde": {
+        "extends": "codex",
+        "label": "Codex (AI VERDE)",
+        "description": "Codex on CyVerse AI VERDE models. Run aiverde-setup in a terminal first.",
+        "command": [
+          "/usr/local/bin/aiverde-exec",
+          "codex"
+        ],
+        "env": {
+          "OPENAI_BASE_URL": "https://llm-api.cyverse.ai/v1",
+          "OPENAI_API_KEY": "set-by-aiverde-exec"
+        },
+        "models": [
+          {
+            "id": "js2/gpt-oss-120b",
+            "label": "gpt-oss-120b (Jetstream2)",
+            "isDefault": true
+          }
+        ],
+        "enabled": false
+      },
+      "copilot": {
+        "enabled": false
+      },
+      "pi": {
+        "enabled": false
+      },
+      "muse": {
+        "enabled": false
+      }
+    },
+    "metadataGeneration": {
+      "providers": [
+        {
+          "provider": "opencode",
+          "model": "aiverde/js2/gpt-oss-120b"
+        }
+      ]
+    }
+  }
+}

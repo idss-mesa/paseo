@@ -1,0 +1,34 @@
+{
+  "name": "mesa-paseo-sandbox",
+  "version": "0.20.2-r1-sandbox",
+  "description": "MESA Paseo Sandbox: Paseo 0.20.2 multi-agent web UI on the MESA CLI AI Sandbox image (no sudo, no setuid, no file capabilities), with AI VERDE models, the MESA MCP servers and CyVerse Data Store tools.",
+  "attribution": "Paseo by getpaseo, Apache-2.0: https://github.com/getpaseo/paseo",
+  "type": "interactive",
+  "interactive": true,
+  "restricted": false,
+  "container": {
+    "image": {
+      "name": "harbor.cyverse.org/vice/mesa-paseo",
+      "tag": "0.20.2-r1-sandbox"
+    },
+    "network_mode": "bridge",
+    "working_directory": "/home/jovyan/data-store",
+    "uid": 1000,
+    "skip_tmp_mount": true,
+    "pids_limit": 4096,
+    "max_cpu_cores": 16,
+    "min_memory_limit": 8589934592,
+    "memory_limit": 17179869184,
+    "container_ports": [
+      {
+        "container_port": 6767
+      }
+    ],
+    "interactive_apps": {
+      "name": "cas-proxy",
+      "image": "discoenv/cas-proxy",
+      "cas_url": "https://olson.cyverse.org/cas",
+      "cas_validate": "validate"
+    }
+  }
+}

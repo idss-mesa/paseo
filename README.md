@@ -169,8 +169,18 @@ It also starts the daemon and starts it again if it exits. `tests/test-front.mjs
 these rules against a stand-in upstream; `tests/test-paseo.sh` repeats them against the real daemon.
 The front proxy is about 300 lines of Node standard library with one fixed upstream.
 
-What it does not change: someone you share the analysis with gets the same owner access as you,
-as in every VICE app; and a folder named `public` in `~/data-store` is served by Paseo at `/public/`.
+What it does not change:
+
+- **The app port has no login of its own.** Like every VICE app (ttyd, Jupyter, RStudio run the
+  same way), it trusts that requests arrive through vice-proxy, and it relies on the platform's
+  NetworkPolicies (default-deny ingress between analysis pods, installed by vice-operator) to keep
+  port 6767 unreachable from anything else. The image cannot verify this itself: the port must
+  listen on the pod address for the kubelet readiness probe, and vice-proxy passes no identity
+  header or secret to check. Anything that can connect to the port directly gets owner access,
+  terminals included. Outside VICE, publish it on loopback only, as `make run*` does, or set a
+  daemon password first (`paseo daemon set-password`).
+- Someone you share the analysis with gets the same owner access as you, as in every VICE app.
+- A folder named `public` in `~/data-store` is served by Paseo at `/public/`.
 
 ### How the AI VERDE key reaches an agent
 

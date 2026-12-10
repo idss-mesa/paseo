@@ -8,10 +8,10 @@
 #   GPU: BASE_IMAGE = mesa-cli:gpu     (`make build-gpu`; adds Ollama providers)
 #
 # The sandbox variants are built from ../sandbox on top of these. See README.md.
-ARG BASE_IMAGE=harbor.cyverse.org/vice/mesa-cli:latest@sha256:36a3aabe5db08d5eae94578f806be2114b6db3e63a6c83df08ae148a0c26a32d
+ARG BASE_IMAGE=harbor.cyverse.org/vice/mesa-cli:latest@sha256:bde67373748598c45aa4793d9d65d5c2ee01e56850414ecd84b15f893bea98f0
 # Not used by this build: the pinned base of the GPU variant. The Makefile reads
 # it for `make build-gpu`; relock.sh re-resolves both digests.
-ARG GPU_BASE_IMAGE=harbor.cyverse.org/vice/mesa-cli:gpu@sha256:a15d36ce197b66af4c9ab83b656a045a6b58b925d20bff2eb36d724bc640aad0
+ARG GPU_BASE_IMAGE=harbor.cyverse.org/vice/mesa-cli:gpu@sha256:e5aad25a82a223b1469c36f522259c9cb9ac34d43541c98033ec96c07ce80a3d
 # The tag and digest are in the ARG default above.
 # hadolint ignore=DL3006
 FROM ${BASE_IMAGE}
@@ -19,7 +19,7 @@ FROM ${BASE_IMAGE}
 ARG BASE_IMAGE
 ARG PASEO_VERSION=0.20.2
 # Build revision of this image for one Paseo version (pinned tag PASEO_VERSION-REVISION)
-ARG MESA_PASEO_REVISION=r1
+ARG MESA_PASEO_REVISION=r2
 # Must equal the Node the base image ships; the npm lock is made with it
 ARG NODE_VERSION=22.23.4
 
@@ -79,6 +79,43 @@ RUN --mount=type=bind,source=patches/opencode-ai-sdk-1.14.46.patch,target=/tmp/o
     cd / && rm -rf /tmp/paseo-build
 
 ENV PATH=/opt/paseo/bin:${PATH}
+
+# ---- Agent CLIs for Paseo's built-in providers that the base does not ship ---
+# Paseo has a provider for each of these and only needs the command on PATH.
+# All go to /opt/paseo/bin, which is first on PATH, so a copy that a later
+# mesa-cli base brings is shadowed, not mixed (then drop the copy here).
+# Every one uses the user's own sign-in; none receives the AI VERDE key.
+#
+# GitHub Copilot (`copilot --acp`) and Pi (`pi`) from an npm lock, with no
+# package script run (relock.sh checks the set that has one).
+COPY locks/agents/package.json locks/agents/package-lock.json /opt/paseo-agents/
+RUN export HOME=/tmp/paseo-build npm_config_cache=/tmp/paseo-build/.npm && mkdir -p "$HOME" && \
+    cd /opt/paseo-agents && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && \
+    test -z "$(find node_modules -maxdepth 3 -name '*musl*' -print -quit)" && \
+    for cli in copilot pi; do \
+        test -x "node_modules/.bin/$cli" && ln -s "/opt/paseo-agents/node_modules/.bin/$cli" "/opt/paseo/bin/$cli" || exit 1; \
+    done && \
+    copilot --version && pi --version && \
+    cd / && rm -rf /tmp/paseo-build
+
+# Oh My Pi (`omp`) and Muse Code (`muse`) are single executables; each download
+# is checked against the sha256 its publisher lists (GitHub release
+# SHA256SUMS.txt; the Muse release manifest, whose channel is public). Muse is
+# installed without its launcher script, so it does not update itself.
+ARG OMP_VERSION=19.4.11
+ARG OMP_SHA256=677e13a5741fbb7b5485799f90e2c5493d3aec9cc22ccb98bd8fe81cdac344e7
+ARG MUSE_VERSION=1.4.28-R10562.1
+ARG MUSE_SHA256=987080744b3928c3dd9b6ad1165632991b089c044609af7daec1efcd303d4202
+RUN export HOME=/tmp/paseo-build && mkdir -p "$HOME" && \
+    curl -fsSL --proto '=https' --tlsv1.2 -o /opt/paseo/bin/omp \
+        "https://github.com/can1357/oh-my-pi/releases/download/v${OMP_VERSION}/omp-linux-x64" && \
+    echo "${OMP_SHA256}  /opt/paseo/bin/omp" | sha256sum -c - && \
+    curl -fsSL --proto '=https' --tlsv1.2 -A 'muse-code/launcher-4' -o /opt/paseo/bin/muse \
+        "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-x86-linux" && \
+    echo "${MUSE_SHA256}  /opt/paseo/bin/muse" | sha256sum -c - && \
+    chmod 755 /opt/paseo/bin/omp /opt/paseo/bin/muse && \
+    omp --version && muse --version && \
+    cd / && rm -rf /tmp/paseo-build
 
 # ---- MESA integration: entrypoint, front proxy, AI VERDE wiring -------------
 COPY --chmod=755 paseo-entry.sh /usr/local/bin/paseo-entry
@@ -179,8 +216,9 @@ RUN if [ -e /etc/mesa/motd-base ]; then \
     fi
 
 # Nothing above may leave state in the home: an existing ~/.paseo/config.json
-# would stop the entrypoint from installing the seed.
-RUN test ! -e /home/jovyan/.paseo && \
+# would stop the entrypoint from installing the seed. The metrics beacon that
+# paseo-entry starts comes with the base image (mesa-cli from 2026-12-08 on).
+RUN test ! -e /home/jovyan/.paseo && test -x /usr/local/bin/mesa-metrics.sh && \
     find /home/jovyan -xdev ! -uid 1000 -exec chown -h 1000:100 {} +
 
 # Declared after the last RUN that runs `paseo`. PASEO_LISTEN, relay and speech

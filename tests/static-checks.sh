@@ -27,11 +27,19 @@ for cli in codex opencode goose; do
     v=$($cli --version 2>/dev/null | head -1)
     [ -n "$v" ] && ok "$cli: $v" || bad "$cli --version"
 done
+# The agent CLIs this image adds for Paseo's built-in providers. Each runs with
+# a throwaway HOME: a --version must not need a sign-in or a network.
+for cli in copilot pi omp muse; do
+    v=$(HOME=$(mktemp -d) timeout 30 "$cli" --version 2>/dev/null | head -1)
+    [ -n "$v" ] && [ "$(command -v "$cli")" = "/opt/paseo/bin/$cli" ] && ok "$cli: $v" || bad "$cli --version ('$v', from '$(command -v "$cli")')"
+done
 t "MESA tools on PATH" command -v gocmd duckdb mesa-ducklake mesa-mcp cyverse-login gh git tini ps
 t "base aiverde-setup kept" test -x /usr/local/lib/mesa/paseo/aiverde-setup-base
 t "aiverde-setup is the wrapper" grep -q paseo-aiverde-sync /usr/local/bin/aiverde-setup
 t "front proxy parses" node --check /usr/local/lib/mesa/paseo/paseo-front.mjs
 t "daemon entry exists" test -f "$(cat /etc/mesa/paseo/server-entry)"
+t "metrics beacon script from the base image, root-owned and executable" test "$(stat -c '%U %a' /usr/local/bin/mesa-metrics.sh)" = "root 755"
+t "paseo-entry starts the beacon" grep -q '^if \[ -x /usr/local/bin/mesa-metrics.sh \]; then /usr/local/bin/mesa-metrics.sh </dev/null & fi$' /usr/local/bin/paseo-entry
 t "OpenCode SDK patch applied (2 files)" test "$(grep -rl 'reader.cancel().catch' /opt/paseo/node_modules/@opencode-ai/sdk/dist | wc -l)" = 2
 
 echo "-- seed configuration"
@@ -50,6 +58,8 @@ assert d["hostnames"] == [".cyverse.run"] and d["cors"]["allowedOrigins"] == []
 assert f["dictation"]["enabled"] is False and f["voiceMode"]["enabled"] is False and f["webUi"]["enabled"] is True
 for name in ("goose", "claude-aiverde", "codex-aiverde"):
     assert p[name]["enabled"] is False, name
+for name in ("copilot", "pi", "omp", "muse"):
+    assert p[name] == {"enabled": True}, name   # stock CLIs, the user's own sign-in, no AI VERDE wrapper
 for name in ("opencode", "goose", "claude-aiverde", "codex-aiverde"):
     assert p[name]["command"][0] == "/usr/local/bin/aiverde-exec", name
 text = json.dumps(c)

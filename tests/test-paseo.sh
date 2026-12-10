@@ -53,7 +53,7 @@ wait_health() {
     return 1
 }
 if wait_health 90; then ok "daemon answers /api/health after $(( $(date +%s) - started )) s"; else
-    bad "daemon did not answer"; docker logs "$name" 2>&1 | tail -30; exit 1
+    bad "daemon did not answer"; docker logs "$name" 2>&1 | grep -v '^MESA_METRICS ' | tail -30; exit 1
 fi
 
 echo "-- what VICE and the browser need"
@@ -112,6 +112,10 @@ inside sh -c 'grep -q "\"irods_user_name\": \"paseotest\"" ~/.irods/irods_enviro
 providers=$(inside paseo provider ls --json 2>/dev/null)
 enabled() { printf '%s' "$providers" | python3 -c 'import json,sys; want=sys.argv[1]; print(next((p["enabled"] for p in json.load(sys.stdin) if p["provider"]==want), "absent"))' "$1" 2>/dev/null; }
 [ "$(enabled claude)" = Enabled ] && [ "$(enabled codex)" = Enabled ] && ok "plain claude and codex providers enabled (own login)" || bad "claude/codex providers: $(enabled claude)/$(enabled codex)"
+[ "$(enabled copilot)" = Enabled ] && [ "$(enabled pi)" = Enabled ] && [ "$(enabled omp)" = Enabled ] && [ "$(enabled muse)" = Enabled ] \
+    && ok "Copilot, Pi, Oh My Pi and Muse Code providers enabled (own sign-in)" || bad "copilot/pi/omp/muse providers: $(enabled copilot)/$(enabled pi)/$(enabled omp)/$(enabled muse)"
+status_of() { printf '%s' "$providers" | python3 -c 'import json,sys; want=sys.argv[1]; print(next((p["status"] for p in json.load(sys.stdin) if p["provider"]==want), "absent"))' "$1" 2>/dev/null; }
+note "provider status with no sign-in: copilot=$(status_of copilot) pi=$(status_of pi) omp=$(status_of omp) muse=$(status_of muse)"
 [ "$(enabled claude-aiverde)" = Disabled ] && [ "$(enabled codex-aiverde)" = Disabled ] && [ "$(enabled goose)" = Disabled ] \
     && ok "AI VERDE providers are off until aiverde-setup has run" || bad "AI VERDE providers before a key: $(enabled claude-aiverde)/$(enabled codex-aiverde)/$(enabled goose)"
 case "$mode" in
@@ -163,12 +167,38 @@ others=$(inside sh -c 'for p in /proc/[0-9]*; do awk "/^Uid:/ && \$2!=1000 {prin
 cg=$(inside sh -c 'for f in /sys/fs/cgroup/pids.current /sys/fs/cgroup/pids/pids.current; do [ -r "$f" ] && { echo "current=$(cat "$f") peak=$(cat "${f%current}peak" 2>/dev/null || echo n/a)"; break; }; done')
 note "tasks in the container with no agent running: ${cg:-unknown} (pids limit 4096)"
 
+echo "-- metrics beacon (MESA Portal: Analyses, Monitor, Usage)"
+# paseo-entry starts /usr/local/bin/mesa-metrics.sh before tini; its lines must
+# reach the container log, which is all the portal reads.
+beacon=""
+for _ in $(seq 1 15); do
+    beacon=$(docker logs "$name" 2>&1 | grep '^MESA_METRICS v1 {' | tail -1) || true
+    [ -n "$beacon" ] && break
+    sleep 2
+done
+[ -n "$beacon" ] && ok "MESA_METRICS v1 lines in the container log: $(printf '%s' "$beacon" | cut -c1-70)…" \
+    || bad "no MESA_METRICS v1 line in the container log within 30 s"
+printf '%s' "$beacon" | grep -Eq '"cpu_us":[1-9][0-9]*,.*"mem":[1-9][0-9]*,' && ok "the sample has CPU time and memory (cgroup files readable)" \
+    || bad "cpu_us or mem is null or 0 in: $beacon"
+# The beacon's own shell only: its short-lived $(...) subshells share its
+# command line, so a match whose parent is itself a beacon is left out.
+beacons() {
+    docker top "$name" -eo uid,pid,ppid,args | awk 'NR > 1 && $4 == "/bin/sh" && $5 == "/usr/local/bin/mesa-metrics.sh" {
+        u[$2] = $1; pp[$2] = $3 } END { for (k in pp) if (!(pp[k] in pp)) print u[k] }'
+}
+b=$(beacons); [ "$(printf '%s\n' "$b" | grep -c .)" = 1 ] || { sleep 3; b=$(beacons); }
+[ "$b" = 1000 ] && ok "exactly one beacon process, UID 1000" || bad "beacon processes (one UID per line): '$(printf '%s' "$b" | tr '\n' ' ')'"
+if [ "$mode" = gpu ]; then
+    printf '%s' "$beacon" | grep -q '"gpus":\[{"util":' && ok "the sample lists the GPU" || bad "no GPU in the sample: $beacon"
+fi
+
 echo "-- offline copy (no network since start)"
 elapsed=$(( $(date +%s) - started )); [ "$elapsed" -lt 60 ] && sleep $(( 60 - elapsed ))
 c=$(docker exec -u 1000 "$offline" curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:6767/api/health 2>/dev/null)
 [ "$c" = 200 ] && ok "healthy after 60 s without any network" || bad "offline container health: $c"
 log=$(docker logs "$offline" 2>&1)
 printf '%s' "$log" | grep -q 'Paseo daemon exited' && bad "the daemon exited in the offline container" || ok "the daemon never exited"
+printf '%s\n' "$log" | grep -q '^MESA_METRICS v1 {' && ok "the beacon writes without a network too" || bad "no MESA_METRICS line in the offline log"
 n=$(printf '%s\n' "$log" | grep -Eic 'ENOTFOUND|EAI_AGAIN|fetch failed|getaddrinfo')
 note "$n network-error line(s) in the offline log"
 [ "$n" -gt 0 ] && printf '%s\n' "$log" | grep -Ei 'ENOTFOUND|EAI_AGAIN|fetch failed|getaddrinfo' | head -3 | cut -c1-300

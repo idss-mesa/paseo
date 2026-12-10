@@ -20,6 +20,11 @@ if [ -x /usr/local/bin/mesa-gpu-entrypoint ] && [ -z "${MESA_PASEO_GPU_WRAPPED:-
     exec /usr/local/bin/mesa-gpu-entrypoint bash /usr/local/bin/paseo-entry
 fi
 
+# MESA analysis-monitor beacon: a MESA_METRICS line every 10 s on the container log
+# (the script is the base image's; this entrypoint replaces the one that starts
+# it there). After the GPU re-exec above, so it is started once.
+if [ -x /usr/local/bin/mesa-metrics.sh ]; then /usr/local/bin/mesa-metrics.sh </dev/null & fi
+
 # iRODS environment for gocmd / mesa-mcp, as the MESA CLI entrypoint writes it
 # (`cyverse-login` replaces it later; do not clobber that on a restart).
 mkdir -p "$HOME/.irods"

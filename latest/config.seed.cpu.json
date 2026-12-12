@@ -95,13 +95,16 @@
         "enabled": false
       },
       "copilot": {
-        "enabled": false
+        "enabled": true
       },
       "pi": {
-        "enabled": false
+        "enabled": true
+      },
+      "omp": {
+        "enabled": true
       },
       "muse": {
-        "enabled": false
+        "enabled": true
       }
     },
     "metadataGeneration": {

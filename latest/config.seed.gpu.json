@@ -112,7 +112,7 @@
         "enabled": false
       },
       "copilot": {
-        "enabled": false
+        "enabled": true
       },
       "claude-ollama": {
         "extends": "claude",
@@ -152,10 +152,13 @@
         ]
       },
       "pi": {
-        "enabled": false
+        "enabled": true
+      },
+      "omp": {
+        "enabled": true
       },
       "muse": {
-        "enabled": false
+        "enabled": true
       }
     },
     "metadataGeneration": {

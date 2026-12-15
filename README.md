@@ -326,6 +326,13 @@ DE_IMPLEMENTOR_EMAIL=... python3 de/register.py --variant gpu-sandbox --admin   
 python3 de/register.py --variant cpu              # the sudo pair, when you want it
 ```
 
+The same command moves the apps to a new image revision. After `make de-specs` and the pushes, it
+creates the new tool version (e.g. `mesa-paseo-sandbox 0.20.2-r2-sandbox`) and adds it as a new
+version of the existing app (the public one, else your private one), so the app id and its older
+versions stay and new launches use the new one. Run it as a DE admin with `--all --admin`: the GPU
+tools need `/admin/tools`, and adding a version to a public app may be refused to other accounts.
+Check with `--dry-run` first; it lists each app's versions and the tool its latest version runs.
+
 Apps are created private. On the first launch of the private Sandbox app, check: the UI loads and
 connects (no "add host" screen); a terminal opens; `aiverde-setup`; an OpenCode agent on an AI VERDE
 model; a `mesa` MCP call against your Data Store; `cyverse-login`. Two things are worth noting then,

@@ -23,12 +23,18 @@ GPU requests, the /dev/shm device and memory above 16 GiB need Terrain's
 a tool through the user API, where those fields would be dropped while the
 tool's name and version, which are unique across the DE, would be taken.
 
-Idempotent: an existing tool with the same name+version, or an app with the
-same name owned by you, is reused, not duplicated. Apps are created private;
-publish them in the DE (Apps > ... > Make Public) once they have been tried.
-A new image revision is a new tool version: add it to the existing app in the
-DE ("New version"), this script does not do that. The "<name> (GPU)" app names
-are what the MESA Portal's link_app_variants pairs on one card.
+Idempotent: an existing tool with the same name+version is reused, not
+duplicated. An app with the same name (the public one, else a private one you
+own) is reused too, but only if its latest version runs this variant's tool on
+the mesa-paseo image (anyone can publish an app under the same name); when it
+has no version labelled with the tool version, the
+script adds one on the new tool (POST /apps/de/<id>/versions), so the app keeps
+its id, its older versions stay, and new launches use the new one. That is how
+a new image revision (`make de-specs`, e.g. 0.20.2-r2) reaches the DE apps.
+New apps are created private; publish them in the DE (Apps > ... > Make Public)
+once they have been tried. Adding a version to a public app may need a DE admin
+account. The "<name> (GPU)" app names are what the MESA Portal's
+link_app_variants pairs on one card.
 """
 import argparse
 import base64
@@ -186,17 +192,60 @@ def ensure_tool(t, spec, dry, admin):
     return tool
 
 
+def find_app(t, name):
+    """The DE app named ``name`` that this script manages: the public one if
+    there is exactly one, else the private one you own; None when neither
+    exists. Exits when the name is ambiguous, so no version lands on the wrong app."""
+    found = t.call("GET", "/apps", query={"search": name, "limit": 100})
+    same = [a for a in found.get("apps", []) if a.get("name") == name and a.get("system_id", "de") == "de"]
+    public = [a for a in same if a.get("is_public")]
+    if len(public) > 1:
+        sys.exit(f"{len(public)} public apps are named {name!r} ({', '.join(a['id'] for a in public)}); "
+                 "add the version in the DE by hand")
+    if public:
+        return public[0]
+    own = [a for a in same if a.get("permission") == "own"]
+    if len(own) > 1:
+        sys.exit(f"you own {len(own)} private apps named {name!r} ({', '.join(a['id'] for a in own)}); "
+                 "delete the extra ones in the DE first")
+    return own[0] if own else None
+
+
+def app_version_labels(details, app):
+    labels = {app.get("version"), details.get("version")}
+    labels.update(v.get("version") for v in details.get("versions") or [] if isinstance(v, dict))
+    labels.discard(None)
+    return labels
+
+
+def verify_app_is_ours(t, app, details, tool):
+    """Anyone can publish an app under the same name. Before a version is added
+    (with a DE admin token, which could write to any app), the app's latest
+    version must run a tool of this variant's name on this repo's image."""
+    want_name = tool["name"]
+    want_image = tool["container"]["image"]["name"]
+    ok = []
+    for entry in details.get("tools") or []:
+        if not isinstance(entry, dict) or not entry.get("id"):
+            continue
+        got = t.call("GET", f"/tools/{entry['id']}")
+        image = ((got.get("container") or {}).get("image") or {}).get("name")
+        if got.get("name") == want_name and image == want_image:
+            ok.append(entry["id"])
+    if not ok:
+        sys.exit(f"app {app['id']} is named {app.get('name')!r} but its latest version runs no tool "
+                 f"{want_name} on {want_image}: not touching it. Add the version in the DE by hand if it is ours.")
+
+
 def ensure_app(t, variant, tool, dry):
+    """Find the app or create it private; when it exists without a version
+    labelled with this tool version (a new image revision), add that version."""
     cfg = APPS[variant]
-    found = t.call("GET", "/apps", query={"search": cfg["name"], "limit": 100})
-    for app in found.get("apps", []):
-        if app.get("name") == cfg["name"] and not app.get("is_public") and app.get("permission") == "own":
-            print(f"app exists: {cfg['name']} ({app['id']})")
-            return app
+    label = tool["version"]
     body = {
         "name": cfg["name"],
         "description": cfg["description"],
-        "version": tool["version"],
+        "version": label,
         "tools": [{
             "id": tool["id"], "name": tool["name"], "version": tool["version"],
             "type": "interactive", "interactive": True, "restricted": False,
@@ -204,11 +253,46 @@ def ensure_app(t, variant, tool, dry):
         "references": REFERENCES,
         "groups": [],
     }
+    app = find_app(t, cfg["name"])
+    if app is None:
+        if dry:
+            print(f"[dry-run] would POST /apps/de {json.dumps(body, indent=1)[:600]}")
+            return body
+        app = t.call("POST", "/apps/de", body)
+        print(f"app created: {cfg['name']} {label} ({app['id']})  https://de.cyverse.org/apps/de/{app['id']}")
+        return app
+
+    where = "public" if app.get("is_public") else "private"
+    details = t.call("GET", f"/apps/de/{app['id']}/details")
+    verify_app_is_ours(t, app, details, tool)
+    labels = app_version_labels(details, app)
+    shown = ", ".join(sorted(labels)) or "none reported"
+    current = [x.get("name", "?") + " " + str(x.get("version", "?")) for x in details.get("tools") or []]
+    print(f"app exists ({where}): {cfg['name']} ({app['id']}); versions: {shown}; "
+          f"latest version runs: {', '.join(current) or '?'}")
+    if label in labels:
+        print(f"  version {label} present, nothing to add")
+        return app
+    # The Paseo apps take no parameters. A version is sent with its own groups
+    # (the DE copies only the documentation), so refuse rather than silently
+    # drop parameters that someone added in the DE app editor.
+    ui = t.call("GET", f"/apps/de/{app['id']}/ui")
+    params = [p.get("label") or p.get("name") or p.get("id")
+              for g in ui.get("groups") or [] for p in g.get("parameters") or []]
+    if params:
+        sys.exit(f"{cfg['name']} has parameters ({', '.join(map(str, params))}), which this script would "
+                 f"drop: add version {label} in the DE app editor (Create Version) instead")
+    body["description"] = details.get("description") or cfg["description"]
     if dry:
-        print(f"[dry-run] would POST /apps/de {json.dumps(body, indent=1)[:600]}")
-        return body
-    app = t.call("POST", "/apps/de", body)
-    print(f"app created: {cfg['name']} ({app['id']})  https://de.cyverse.org/apps/de/{app['id']}")
+        print(f"[dry-run] would POST /apps/de/{app['id']}/versions  version {label} on tool "
+              f"{tool['name']} {tool['version']}")
+        return app
+    t.call("POST", f"/apps/de/{app['id']}/versions", body)
+    after = app_version_labels(t.call("GET", f"/apps/de/{app['id']}/details"), {})
+    if label not in after:
+        sys.exit(f"POST /apps/de/{app['id']}/versions returned, but the app lists no version {label} "
+                 f"(versions: {', '.join(sorted(after)) or 'none'})")
+    print(f"  app version added: {cfg['name']} {label} on tool {tool['name']} {tool['version']}")
     return app
 
 

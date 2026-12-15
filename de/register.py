@@ -25,7 +25,9 @@ tool's name and version, which are unique across the DE, would be taken.
 
 Idempotent: an existing tool with the same name+version is reused, not
 duplicated. An app with the same name (the public one, else a private one you
-own) is reused too; when it has no version labelled with the tool version, the
+own) is reused too, but only if its latest version runs this variant's tool on
+the mesa-paseo image (anyone can publish an app under the same name); when it
+has no version labelled with the tool version, the
 script adds one on the new tool (POST /apps/de/<id>/versions), so the app keeps
 its id, its older versions stay, and new launches use the new one. That is how
 a new image revision (`make de-specs`, e.g. 0.20.2-r2) reaches the DE apps.
@@ -216,6 +218,25 @@ def app_version_labels(details, app):
     return labels
 
 
+def verify_app_is_ours(t, app, details, tool):
+    """Anyone can publish an app under the same name. Before a version is added
+    (with a DE admin token, which could write to any app), the app's latest
+    version must run a tool of this variant's name on this repo's image."""
+    want_name = tool["name"]
+    want_image = tool["container"]["image"]["name"]
+    ok = []
+    for entry in details.get("tools") or []:
+        if not isinstance(entry, dict) or not entry.get("id"):
+            continue
+        got = t.call("GET", f"/tools/{entry['id']}")
+        image = ((got.get("container") or {}).get("image") or {}).get("name")
+        if got.get("name") == want_name and image == want_image:
+            ok.append(entry["id"])
+    if not ok:
+        sys.exit(f"app {app['id']} is named {app.get('name')!r} but its latest version runs no tool "
+                 f"{want_name} on {want_image}: not touching it. Add the version in the DE by hand if it is ours.")
+
+
 def ensure_app(t, variant, tool, dry):
     """Find the app or create it private; when it exists without a version
     labelled with this tool version (a new image revision), add that version."""
@@ -243,6 +264,7 @@ def ensure_app(t, variant, tool, dry):
 
     where = "public" if app.get("is_public") else "private"
     details = t.call("GET", f"/apps/de/{app['id']}/details")
+    verify_app_is_ours(t, app, details, tool)
     labels = app_version_labels(details, app)
     shown = ", ".join(sorted(labels)) or "none reported"
     current = [x.get("name", "?") + " " + str(x.get("version", "?")) for x in details.get("tools") or []]

@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate the pins of this repo (`make relock`): the two mesa-cli base
-# digests in latest/Dockerfile, the npm lock for Paseo, the npm lock for the
-# agent CLIs this image adds (Copilot, Pi), and the npm lock for the plugin
-# runtime of the OpenCode that the base image ships.
-#
-# Not regenerated here: the Oh My Pi and Muse Code downloads. Their
-# version and sha256 are ARGs in latest/Dockerfile (README "Updating").
+# digests in latest/Dockerfile, the npm lock for Paseo, and the npm lock for
+# the plugin runtime of the OpenCode that the base image ships.
 #
 # The helpers are the shared mesa-updater ones. Until this repo is synced
 # (mesa-updater/sync.sh copies them into ci/), they are read from a sibling
@@ -35,8 +31,6 @@ base_digest latest/Dockerfile GPU_BASE_IMAGE
 # The lib's npm_lock wants linux/arm64 binaries in the lock as well; the lock
 # covers every platform whatever MESA_ARCHES says, so that check holds.
 npm_lock latest/locks/npm "$(dockerfile_arg latest/Dockerfile NODE_VERSION)"
-# Copilot and Pi: the versions are the exact ones in latest/locks/agents/package.json
-npm_lock latest/locks/agents "$(dockerfile_arg latest/Dockerfile NODE_VERSION)"
 
 # OpenCode's plugin runtime (see latest/Dockerfile): @opencode-ai/plugin at
 # exactly the version of the OpenCode in the base image, which is asked.
@@ -55,13 +49,11 @@ echo "npm    @opencode-ai/plugin $opencode_version (OpenCode in the base image)"
 # The image is installed with `npm ci --ignore-scripts`. That is only sound
 # while the packages that have an install script are the ones the Dockerfile
 # deals with: node-pty (prebuilt binary, tested at build), esbuild and
-# msgpackr-extract (not used at runtime); for the agent CLIs, protobufjs (its
-# script only prints a version note).
+# msgpackr-extract (not used at runtime).
 python3 - <<'PY'
 import json, sys
 expected = {
     "latest/locks/npm/package-lock.json": ["esbuild", "msgpackr-extract", "node-pty"],
-    "latest/locks/agents/package-lock.json": ["protobufjs"],
     "latest/locks/opencode-plugin/package-lock.json": ["msgpackr-extract"],
 }
 for path, want in expected.items():

@@ -19,7 +19,7 @@ FROM ${BASE_IMAGE}
 ARG BASE_IMAGE
 ARG PASEO_VERSION=0.20.2
 # Build revision of this image for one Paseo version (pinned tag PASEO_VERSION-REVISION)
-ARG MESA_PASEO_REVISION=r2
+ARG MESA_PASEO_REVISION=r3
 # Must equal the Node the base image ships; the npm lock is made with it
 ARG NODE_VERSION=22.23.4
 
@@ -80,41 +80,24 @@ RUN --mount=type=bind,source=patches/opencode-ai-sdk-1.14.46.patch,target=/tmp/o
 
 ENV PATH=/opt/paseo/bin:${PATH}
 
-# ---- Agent CLIs for Paseo's built-in providers that the base does not ship ---
-# Paseo has a provider for each of these and only needs the command on PATH.
-# All go to /opt/paseo/bin, which is first on PATH, so a copy that a later
-# mesa-cli base brings is shadowed, not mixed (then drop the copy here).
+# ---- Agent CLIs for Paseo's built-in providers, from the base image ----------
+# Paseo has a provider for each of GitHub Copilot (`copilot --acp`), Pi (`pi`),
+# Oh My Pi (`omp`) and Muse Code (`muse`) and only needs the command on PATH.
+# mesa-cli ships all four, pinned there (its npm lock and ci/pins.tsv), with
+# the MESA MCP servers registered in each. Nothing is installed here: the build
+# fails on a base that lacks one of them, or whose Muse Code is older than the
+# minimum Paseo's Muse provider states, which is read from the installed Paseo.
 # Every one uses the user's own sign-in; none receives the AI VERDE key.
-#
-# GitHub Copilot (`copilot --acp`) and Pi (`pi`) from an npm lock, with no
-# package script run (relock.sh checks the set that has one).
-COPY locks/agents/package.json locks/agents/package-lock.json /opt/paseo-agents/
-RUN export HOME=/tmp/paseo-build npm_config_cache=/tmp/paseo-build/.npm && mkdir -p "$HOME" && \
-    cd /opt/paseo-agents && npm ci --omit=dev --ignore-scripts --no-audit --no-fund && \
-    test -z "$(find node_modules -maxdepth 3 -name '*musl*' -print -quit)" && \
-    for cli in copilot pi; do \
-        test -x "node_modules/.bin/$cli" && ln -s "/opt/paseo-agents/node_modules/.bin/$cli" "/opt/paseo/bin/$cli" || exit 1; \
-    done && \
-    copilot --version && pi --version && \
-    cd / && rm -rf /tmp/paseo-build
-
-# Oh My Pi (`omp`) and Muse Code (`muse`) are single executables; each download
-# is checked against the sha256 its publisher lists (GitHub release
-# SHA256SUMS.txt; the Muse release manifest, whose channel is public). Muse is
-# installed without its launcher script, so it does not update itself.
-ARG OMP_VERSION=19.4.11
-ARG OMP_SHA256=677e13a5741fbb7b5485799f90e2c5493d3aec9cc22ccb98bd8fe81cdac344e7
-ARG MUSE_VERSION=1.4.28-R10562.1
-ARG MUSE_SHA256=987080744b3928c3dd9b6ad1165632991b089c044609af7daec1efcd303d4202
 RUN export HOME=/tmp/paseo-build && mkdir -p "$HOME" && \
-    curl -fsSL --proto '=https' --tlsv1.2 -o /opt/paseo/bin/omp \
-        "https://github.com/can1357/oh-my-pi/releases/download/v${OMP_VERSION}/omp-linux-x64" && \
-    echo "${OMP_SHA256}  /opt/paseo/bin/omp" | sha256sum -c - && \
-    curl -fsSL --proto '=https' --tlsv1.2 -A 'muse-code/launcher-4' -o /opt/paseo/bin/muse \
-        "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-x86-linux" && \
-    echo "${MUSE_SHA256}  /opt/paseo/bin/muse" | sha256sum -c - && \
-    chmod 755 /opt/paseo/bin/omp /opt/paseo/bin/muse && \
-    omp --version && muse --version && \
+    for cli in copilot pi omp muse; do \
+        v=$("$cli" --version | head -1) && test -n "$v" || { echo "the base image has no working $cli (mesa-cli with the four agent CLIs is needed)" >&2; exit 1; }; \
+        echo "$cli: $v ($(command -v "$cli"))"; \
+    done && \
+    P=/opt/paseo/node_modules/@getpaseo/server/dist/server/builtin-plugins/muse-provider/server/provider.ts && \
+    MIN=$(sed -n 's/.*Update Muse Code: found .*, need [^0-9]*\([0-9][0-9.]*[0-9]\).*/\1/p' "$P") && \
+    V=$(muse --version | sed -n 's/^Muse Code \([0-9][0-9.]*[0-9]\).*/\1/p') && \
+    echo "Muse Code $V (Paseo needs >= $MIN)" && test -n "$MIN" && test -n "$V" && \
+    node -e "const [a,b]=process.argv.slice(1).map(s=>s.split('.').map(Number));process.exit((a[0]-b[0]||a[1]-b[1]||a[2]-b[2])>=0?0:1)" "$V" "$MIN" && \
     cd / && rm -rf /tmp/paseo-build
 
 # ---- MESA integration: entrypoint, front proxy, AI VERDE wiring -------------
@@ -165,7 +148,11 @@ RUN for f in .claude/CLAUDE.md .codex/AGENTS.md .config/opencode/AGENTS.md .gemi
         grep -q "\"$s\"" /home/jovyan/.claude.json && \
         grep -q "\"$s\"" /home/jovyan/.config/opencode/opencode.json && \
         grep -q "^\[mcp_servers\.$s\]" /home/jovyan/.codex/config.toml && \
-        grep -q "^  $s:" /home/jovyan/.config/goose/config.yaml || { echo "MCP server $s missing from an agent config" >&2; exit 1; }; \
+        grep -q "^  $s:" /home/jovyan/.config/goose/config.yaml && \
+        grep -q "\"$s\"" /home/jovyan/.copilot/mcp-config.json && \
+        grep -q "\"$s\"" /home/jovyan/.pi/agent/mcp.json && \
+        grep -q "\"$s\"" /home/jovyan/.omp/agent/mcp.json && \
+        grep -q "\"$s\"" /home/jovyan/.config/muse/settings.json || { echo "MCP server $s missing from an agent config" >&2; exit 1; }; \
     done && \
     test -d /home/jovyan/work && test -d /home/jovyan/data-store
 

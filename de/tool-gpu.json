@@ -1,6 +1,6 @@
 {
   "name": "mesa-paseo-gpu",
-  "version": "0.20.2-r2-gpu",
+  "version": "0.20.2-r3-gpu",
   "description": "MESA Paseo (GPU): Paseo 0.20.2 multi-agent web UI on the MESA CLI GPU image: one NVIDIA A16, CUDA PyTorch and Ollama for local models, plus AI VERDE, the MESA MCP servers and CyVerse Data Store tools.",
   "attribution": "Paseo by getpaseo, Apache-2.0: https://github.com/getpaseo/paseo",
   "type": "interactive",
@@ -9,7 +9,7 @@
   "container": {
     "image": {
       "name": "harbor.cyverse.org/vice/mesa-paseo",
-      "tag": "0.20.2-r2-gpu"
+      "tag": "0.20.2-r3-gpu"
     },
     "network_mode": "bridge",
     "working_directory": "/home/jovyan/data-store",

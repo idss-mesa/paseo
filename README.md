@@ -54,12 +54,12 @@ mount. Push to a remote to keep history, and copy results to the Data Store.
 | Claude, Codex, Antigravity | the stock CLIs | your own Anthropic / OpenAI / Google login | always; they never receive the AI VERDE key |
 | Copilot, Pi, Oh My Pi, Muse Code | `copilot --acp`, `pi`, `omp`, `muse` | your own GitHub Copilot / model-provider / Meta sign-in | always; they never receive the AI VERDE key either |
 
-The last row is installed by this image, not by `mesa-cli`. Sign in once in a Paseo terminal
+The last row comes with `mesa-cli`, like the other agent CLIs. Sign in once in a Paseo terminal
 (`copilot login`; `pi`, then `/login`; `omp login`; `muse login`; or the provider's API key in the
 environment), then pick the provider when you start an agent; without a sign-in it has no models.
-These four are not connected to AI VERDE, and **the MESA MCP servers below are not registered in
-them yet**: that belongs in the base image, next to the other agents' configurations. Muse Code 1.4
-cannot call Paseo's own MCP tools either (an upstream limitation, see Paseo's Muse Code page).
+These four are not connected to AI VERDE. The MESA MCP servers below are registered in them by the
+base image. Muse Code 1.4 cannot call Paseo's own MCP tools (an upstream limitation, see Paseo's
+Muse Code page).
 
 `aiverde-setup` ends with a summary of what was switched on and, for anything left off, why. Run
 it again after changing your key. Agents that are already running keep their settings.
@@ -140,12 +140,10 @@ browser ── Keycloak ── vice-proxy ──► 0.0.0.0:6767  paseo-front.mj
   Code is ≥ 2.1.326; `mesa-cli` currently ships 2.1.310. The Agent SDK package Paseo depends on
   contains the matching Claude Code binary, so it is linked as `/opt/paseo/bin/claude`, first on
   `PATH`. The build reads the minimum from the installed Paseo and fails if it is not met.
-- **Four more agent CLIs**, none of which `mesa-cli` ships yet: GitHub Copilot and Pi
-  from a third npm lock (`latest/locks/agents`, into `/opt/paseo-agents`), Oh My Pi and Muse Code
-  as single executables. The two downloads are pinned by version and sha256 in
-  `latest/Dockerfile`. The commands are in `/opt/paseo/bin`, first on `PATH`,
-  so a later base image that brings its own copies is shadowed rather than mixed; drop them here
-  then. Together they add about 1.2 GB to the image.
+- **No agent CLIs of its own, except that Claude Code.** GitHub Copilot, Pi, Oh My Pi and Muse Code
+  are the base image's (pinned in `mesa-cli`: its npm lock and `ci/pins.tsv`), as are Codex,
+  OpenCode, Goose and Antigravity. The build fails on a base without one of the four, or whose
+  Muse Code is older than the minimum Paseo's Muse provider states.
 - **`paseo-entry`** (entrypoint): iRODS environment, seed config on first start, then
   `tini -- node paseo-front.mjs`. On the GPU base it first goes through `mesa-gpu-entrypoint`.
 - **The MESA metrics beacon.** `paseo-entry` starts the base image's `/usr/local/bin/mesa-metrics.sh`
@@ -240,8 +238,8 @@ the changelog from `raw.githubusercontent.com` when you open it.
 Needs Docker with buildx; the tests also need `curl`, `python3`, and Node 20+ for `test-front`.
 
 ```bash
-make build build-sandbox            # :latest, :sandbox        (+ :0.20.2-r2, :0.20.2-r2-sandbox)
-make build-gpu build-gpu-sandbox    # :gpu, :gpu-sandbox       (+ :0.20.2-r2-gpu, ...)
+make build build-sandbox            # :latest, :sandbox        (+ :0.20.2-r3, :0.20.2-r3-sandbox)
+make build-gpu build-gpu-sandbox    # :gpu, :gpu-sandbox       (+ :0.20.2-r3-gpu, ...)
 make test-all                       # front proxy rules, CPU image, key flow, sandbox
 make test-gpu test-gpu-sandbox      # needs an NVIDIA GPU for the GPU checks (GPU=<index>)
 make run-sandbox                    # http://127.0.0.1:6767, loopback only: no login outside VICE
@@ -266,7 +264,7 @@ tests/test-aiverde-live.sh                     # prints one line per request, ne
 ### Tags and revisions
 
 Rolling tags `latest`, `gpu`, `sandbox`, `gpu-sandbox`, and pinned tags
-`<paseo version>-r<revision>[-gpu|-sandbox|-gpu-sandbox]`, e.g. `0.20.2-r2-sandbox`. The DE pulls the
+`<paseo version>-r<revision>[-gpu|-sandbox|-gpu-sandbox]`, e.g. `0.20.2-r3-sandbox`. The DE pulls the
 image at every launch, and a DE tool version must always mean the same image content. So when the
 image changes without a Paseo bump (a base digest, a script, the seed config), **bump
 `MESA_PASEO_REVISION` in `latest/Dockerfile`**, rebuild, `make de-specs`, push, and add the new tool
@@ -279,16 +277,12 @@ first). Nothing else in this repo pushes anywhere.
 
 ```bash
 # 1. latest/locks/npm/package.json: the two @getpaseo versions; latest/Dockerfile: PASEO_VERSION, revision r1
-make relock          # base digests + the three npm locks; fails if a new package brings an install script
+make relock          # base digests + the two npm locks; fails if a new package brings an install script
 make build test-all
 ```
 
-Copilot and Pi: change the exact versions in `latest/locks/agents/package.json`, then `make relock`.
-Oh My Pi and Muse Code: change the `*_VERSION` and `*_SHA256` pair in `latest/Dockerfile`.
-The checksums come from the publishers: `SHA256SUMS.txt` of the
-[oh-my-pi release](https://github.com/can1357/oh-my-pi/releases); the `x86_linux` entry of the
-release manifest that `https://api.meta.ai/muse-code/channels/muse-stable` points to. A bump of any of them is
-a new image revision.
+Copilot, Pi, Oh My Pi and Muse Code are updated in `mesa-cli`, not here: a new version reaches this
+image with the next base digest (`make relock`), which is a new image revision.
 
 The build fails, on purpose, when: the new Paseo needs a newer Claude Code than its own Agent SDK
 brings; the base image's OpenCode is not the version `latest/locks/opencode-plugin` was made for; the OpenCode SDK version changed (check whether upstream's patch is still needed, then update

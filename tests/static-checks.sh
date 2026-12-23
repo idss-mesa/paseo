@@ -27,12 +27,15 @@ for cli in codex opencode goose; do
     v=$($cli --version 2>/dev/null | head -1)
     [ -n "$v" ] && ok "$cli: $v" || bad "$cli --version"
 done
-# The agent CLIs this image adds for Paseo's built-in providers. Each runs with
-# a throwaway HOME: a --version must not need a sign-in or a network.
+# The agent CLIs of the base image for Paseo's other built-in providers. Each
+# runs with a throwaway HOME: a --version must not need a sign-in or a network.
+# None may come from /opt/paseo: this image no longer installs its own copies.
 for cli in copilot pi omp muse; do
     v=$(HOME=$(mktemp -d) timeout 30 "$cli" --version 2>/dev/null | head -1)
-    [ -n "$v" ] && [ "$(command -v "$cli")" = "/opt/paseo/bin/$cli" ] && ok "$cli: $v" || bad "$cli --version ('$v', from '$(command -v "$cli")')"
+    case "$(command -v "$cli")" in /home/jovyan/.npm-global/bin/"$cli" | /home/jovyan/.local/bin/"$cli") from_base=1 ;; *) from_base=0 ;; esac
+    [ -n "$v" ] && [ "$from_base" = 1 ] && ok "$cli: $v" || bad "$cli --version ('$v', from '$(command -v "$cli")')"
 done
+t "no agent CLI copies of this image left" test ! -e /opt/paseo-agents -a ! -e /opt/paseo/bin/omp -a ! -e /opt/paseo/bin/muse
 t "MESA tools on PATH" command -v gocmd duckdb mesa-ducklake mesa-mcp cyverse-login gh git tini ps
 t "base aiverde-setup kept" test -x /usr/local/lib/mesa/paseo/aiverde-setup-base
 t "aiverde-setup is the wrapper" grep -q paseo-aiverde-sync /usr/local/bin/aiverde-setup

@@ -13,7 +13,7 @@ Image: `harbor.cyverse.org/vice/mesa-paseo` · port **6767** · linux/amd64 · P
 | Tag | DE app | Base | For |
 |---|---|---|---|
 | `sandbox` | MESA Paseo Sandbox | `mesa-paseo:latest` + lockdown | **the default**: agents cannot become root |
-| `gpu-sandbox` | MESA Paseo Sandbox (GPU) | `mesa-paseo:gpu` + lockdown | the same, with one NVIDIA GPU and Ollama |
+| `gpu-sandbox` | MESA Paseo Sandbox (GPU) | `mesa-paseo:gpu` + lockdown | the same, with 1–4 NVIDIA GPUs and Ollama |
 | `latest` | MESA Paseo | `mesa-cli:latest` | people who need `sudo` to change the environment |
 | `gpu` | MESA Paseo (GPU) | `mesa-cli:gpu` | the same, with a GPU |
 
@@ -305,11 +305,14 @@ Tool specs are in `de/`; `make de-specs` writes the pinned tag into them.
 | Image | `harbor.cyverse.org/vice/mesa-paseo:<pin>[-sandbox]` | `...:<pin>-gpu[-sandbox]` |
 | Port | 6767 | 6767 |
 | UID / working directory | 1000 / `/home/jovyan/data-store` | same |
-| CPU | up to 16 cores | 4–8 cores |
-| Memory | 8–16 GiB | 16–32 GiB |
-| GPU | – | 1 × NVIDIA A16, `/dev/shm` 4 Gi |
+| CPU | up to 32 cores | 4–32 cores |
+| Memory | 8–128 GiB | 16–128 GiB |
+| GPU | – | 1–4 × NVIDIA A16, `/dev/shm` 4 Gi |
 | PIDs limit | 4096 | 4096 |
 | Network / tmp | bridge / `skip_tmp_mount` | same |
+
+The CPU, memory and GPU limits are those of the other MESA DE tools. If they change in the DE, change
+`de/tool-*.json` too: a new tool version is created from these files, not from the live tool.
 
 The PIDs limit is 4096 rather than the fleet's 1024 because Paseo runs many processes: with no agent
 running the test container peaks around 700 tasks, and after one short turn each of four agents it
@@ -319,17 +322,18 @@ stood above 1000 (each agent is a CLI plus its MCP server children). `tests/test
 Registering (you run this; credentials come from your shell's environment, never from this repo):
 
 ```bash
-export VICE_INTEGRATOR_USERNAME=... VICE_INTEGRATOR_PASSWORD=...
-python3 de/register.py --dry-run                  # default: --variant sandbox
-python3 de/register.py                            # tool + private app "MESA Paseo Sandbox"
-DE_IMPLEMENTOR_EMAIL=... python3 de/register.py --variant gpu-sandbox --admin   # GPU needs a DE admin
-python3 de/register.py --variant cpu              # the sudo pair, when you want it
+# as a DE admin: every variant asks for more than the user tools API stores (over 16 GiB, or a GPU)
+export VICE_INTEGRATOR_USERNAME=... VICE_INTEGRATOR_PASSWORD=... DE_IMPLEMENTOR_EMAIL=...
+python3 de/register.py --admin --dry-run          # default: --variant sandbox
+python3 de/register.py --admin                    # tool + private app "MESA Paseo Sandbox"
+python3 de/register.py --admin --variant gpu-sandbox
+python3 de/register.py --admin --variant cpu      # the sudo pair, when you want it
 ```
 
 The same command moves the apps to a new image revision. After `make de-specs` and the pushes, it
 creates the new tool version (e.g. `mesa-paseo-sandbox 0.20.2-r2-sandbox`) and adds it as a new
 version of the existing app (the public one, else your private one), so the app id and its older
-versions stay and new launches use the new one. Run it as a DE admin with `--all --admin`: the GPU
+versions stay and new launches use the new one. Run it as a DE admin with `--all --admin`: the
 tools need `/admin/tools`, and adding a version to a public app may be refused to other accounts.
 Check with `--dry-run` first; it lists each app's versions and the tool its latest version runs.
 

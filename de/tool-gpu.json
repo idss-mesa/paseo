@@ -1,7 +1,7 @@
 {
   "name": "mesa-paseo-gpu",
   "version": "0.20.2-r2-gpu",
-  "description": "MESA Paseo (GPU): Paseo 0.20.2 multi-agent web UI on the MESA CLI GPU image: one NVIDIA A16, CUDA PyTorch and Ollama for local models, plus AI VERDE, the MESA MCP servers and CyVerse Data Store tools.",
+  "description": "MESA Paseo (GPU): Paseo 0.20.2 multi-agent web UI on the MESA CLI GPU image: 1-4 NVIDIA A16 GPUs, CUDA PyTorch and Ollama for local models, plus AI VERDE, the MESA MCP servers and CyVerse Data Store tools.",
   "attribution": "Paseo by getpaseo, Apache-2.0: https://github.com/getpaseo/paseo",
   "type": "interactive",
   "interactive": true,
@@ -17,11 +17,11 @@
     "skip_tmp_mount": true,
     "pids_limit": 4096,
     "min_cpu_cores": 4,
-    "max_cpu_cores": 8,
+    "max_cpu_cores": 32,
     "min_memory_limit": 17179869184,
-    "memory_limit": 34359738368,
+    "memory_limit": 137438953472,
     "min_gpus": 1,
-    "max_gpus": 1,
+    "max_gpus": 4,
     "gpu_models": [
       "NVIDIA-A16"
     ],

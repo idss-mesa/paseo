@@ -2,15 +2,15 @@
 """Create the MESA Paseo DE tools and apps through the Terrain API.
 
     VICE_INTEGRATOR_USERNAME=... VICE_INTEGRATOR_PASSWORD=... \\
-        python3 de/register.py [--variant sandbox] [--dry-run]
+        python3 de/register.py --admin [--variant sandbox] [--dry-run]
 
 Run this yourself, from a shell that has the credentials in its environment
 (never argv, never a file in this repo). The images must already be in Harbor
 under the pinned tags the tool specs name (`make de-specs` writes them).
 
-  --variant sandbox      tool mesa-paseo-sandbox      -> app "MESA Paseo Sandbox"        (default)
+  --variant sandbox      tool mesa-paseo-sandbox      -> app "MESA Paseo Sandbox"        (default; needs --admin)
   --variant gpu-sandbox  tool mesa-paseo-gpu-sandbox  -> app "MESA Paseo Sandbox (GPU)"  (needs --admin)
-  --variant cpu          tool mesa-paseo              -> app "MESA Paseo"
+  --variant cpu          tool mesa-paseo              -> app "MESA Paseo"                (needs --admin)
   --variant gpu          tool mesa-paseo-gpu          -> app "MESA Paseo (GPU)"          (needs --admin)
   --all                  the four of them
 
@@ -71,7 +71,7 @@ APPS = {
     "gpu-sandbox": {
         "tool_file": "tool-gpu-sandbox.json",
         "name": "MESA Paseo Sandbox (GPU)",
-        "description": _COMMON + " One NVIDIA GPU with Ollama for local models (run ollama-setup). AI Sandbox "
+        "description": _COMMON + " Up to 4 NVIDIA GPUs (choose 1-4 when you launch) with Ollama for local models (run ollama-setup). AI Sandbox "
         "image: no sudo and no way to become root, for agent-driven sessions.",
     },
     "cpu": {
@@ -83,7 +83,7 @@ APPS = {
     "gpu": {
         "tool_file": "tool-gpu.json",
         "name": "MESA Paseo (GPU)",
-        "description": _COMMON + " One NVIDIA GPU with Ollama for local models (run ollama-setup). This image "
+        "description": _COMMON + " Up to 4 NVIDIA GPUs (choose 1-4 when you launch) with Ollama for local models (run ollama-setup). This image "
         "keeps passwordless sudo, and so do the agents you start in it; use MESA Paseo Sandbox (GPU) unless "
         "you need to change the environment.",
     },
@@ -302,7 +302,7 @@ def main():
                     help="variant to register; repeatable (default: sandbox)")
     ap.add_argument("--all", action="store_true", help="all four variants")
     ap.add_argument("--admin", action="store_true",
-                    help="create/fix tools through /admin/tools (DE admins; required for the GPU variants)")
+                    help="create/fix tools through /admin/tools (DE admins; required for all four variants)")
     ap.add_argument("--dry-run", action="store_true", help="look up what exists, create nothing")
     a = ap.parse_args()
     wanted = set(ORDER if a.all else (a.variant or ["sandbox"]))

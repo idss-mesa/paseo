@@ -16,9 +16,9 @@
     "uid": 1000,
     "skip_tmp_mount": true,
     "pids_limit": 4096,
-    "max_cpu_cores": 16,
+    "max_cpu_cores": 32,
     "min_memory_limit": 8589934592,
-    "memory_limit": 17179869184,
+    "memory_limit": 137438953472,
     "container_ports": [
       {
         "container_port": 6767
